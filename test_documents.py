@@ -1,6 +1,8 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from documents import Passage, SearchIndex, load_folder, split_text, tokenize
 
@@ -35,6 +37,26 @@ class DocumentsTest(unittest.TestCase):
         self.assertEqual([p.title for p in passages], ["good.txt, section 1"])
         self.assertEqual(len(warnings), 1)
         self.assertIn("bad.pdf", warnings[0])
+
+    def test_pdf_is_converted_once_and_edits_are_used(self):
+        with tempfile.TemporaryDirectory() as name:
+            pdf = Path(name) / "pump.pdf"
+            pdf.write_bytes(b"")
+            markdown = "<!-- page 1 -->\n\n<!-- page 2 -->\n\nCheck the Plter.\n"
+            with patch("documents.convert", return_value=markdown) as convert:
+                passages, warnings = load_folder(Path(name))
+                self.assertEqual([p.title for p in passages], ["pump.pdf, page 2"])
+                self.assertIn("1 of 2 pages", warnings[0])
+
+                saved = Path(name) / "pump.pdf.md"
+                saved.write_text(markdown.replace("Plter", "filter"))
+                self.assertIn("filter", load_folder(Path(name))[0][0].text)
+                self.assertEqual(convert.call_count, 1)
+
+                newer = saved.stat().st_mtime + 10
+                os.utime(pdf, (newer, newer))
+                load_folder(Path(name))
+                self.assertEqual(convert.call_count, 2)
 
 
 if __name__ == "__main__":

@@ -2,11 +2,12 @@
 
 import math
 import re
+import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from pypdf import PdfReader
+from pdf_markdown import convert, markdown_path, split_pages
 
 SECTION_CHARS = 3000  # target size when splitting text files, which have no pages
 STOPWORDS = frozenset(
@@ -29,10 +30,13 @@ def load_folder(folder: Path) -> tuple[list[Passage], list[str]]:
         suffix = path.suffix.lower()
         if not path.is_file() or suffix not in {".pdf", ".txt", ".md"}:
             continue
+        if suffix == ".md" and path.with_suffix("").suffix.lower() == ".pdf":
+            if path.with_suffix("").exists():
+                continue  # the converted copy of a PDF, read along with that PDF
         name = path.relative_to(folder).as_posix()
         try:
             if suffix == ".pdf":
-                texts = [page.extract_text() for page in PdfReader(path).pages]
+                texts = [text for _, text in split_pages(pdf_as_markdown(path, warnings))]
                 unit = "page"
             else:
                 texts = split_text(path.read_text(encoding="utf-8", errors="replace"))
@@ -53,6 +57,20 @@ def load_folder(folder: Path) -> tuple[list[Passage], list[str]]:
             if text.strip()
         ]
     return passages, warnings
+
+
+def pdf_as_markdown(pdf: Path, warnings: list[str]) -> str:
+    """Return a PDF as Markdown, converting it only if it is new or has changed."""
+    saved = markdown_path(pdf)
+    if saved.exists() and saved.stat().st_mtime >= pdf.stat().st_mtime:
+        return saved.read_text(encoding="utf-8")
+    print(f"Converting {pdf.name} to Markdown ...", file=sys.stderr, flush=True)
+    markdown = convert(pdf)
+    try:
+        saved.write_text(markdown, encoding="utf-8")
+    except OSError as error:
+        warnings.append(f"{saved.name}: could not be saved ({error})")
+    return markdown
 
 
 def split_text(text: str) -> list[str]:

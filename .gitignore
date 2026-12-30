@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Equipment manuals are often copyrighted or confidential: never commit them.
+/manuals/*
+!/manuals/.gitkeep
